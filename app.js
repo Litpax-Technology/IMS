@@ -16,8 +16,8 @@ function needsApprovalUI(cat, purpose) { return (purpose || 'Raw Material') === 
 // ── ROLES & PINS ──
 // PINs ab yahan NAHI hain — backend verify karta hai (source me kuch nahi dikhta)
 const ROLES = {
-admin:   { name: 'Admin',   homePage: 'dashboard', pages: ['dashboard','inward','outward','dispatch','wip','items','opening','bom','indent','stock','reorder','closing','adc','ledger','settings'] },
-  ajay:    { name: 'Ajay',    homePage: 'inward',    pages: ['inward','outward','diary','items','opening','bom','indent','stock','reorder'] },
+admin:   { name: 'Admin',   homePage: 'dashboard', pages: ['dashboard','inward','outward','dispatch','wip','items','opening','bom','indent','stock','reorder','closing','adc','ledger','pcount','settings'] },
+  ajay:    { name: 'Ajay',    homePage: 'inward',    pages: ['inward','outward','diary','pcount','items','opening','bom','indent','stock','reorder'] },
   sandeep: { name: 'Nishant', homePage: 'dispatch',  pages: ['dispatch','received','wip','stock','items','bom'] },
   purchase:  { name: 'Purchase',  redirect: 'https://litpax-technology.github.io/SOMS/?pin=1111' },
 
@@ -264,7 +264,8 @@ const _writeActions = [
   'createPO','addPOItem','receivePOItem','cancelPO','cancelPOItem',
   'addRequest','addRequestBulk','closeRequest','cancelRequest',
   'setOpeningStock','saveSnapshot','migrateCategories','uploadItemImage','uploadInwardPhoto','saveConfig',
-  'addDiary','updateDiary','setDiaryStatus','markDiaryDone'
+  'addDiary','updateDiary','setDiaryStatus','markDiaryDone',
+  'addPhysicalCount','shortClosePOItem'
 ];
 
 async function api(action, body) {
@@ -367,6 +368,7 @@ function showPage(id) {
   if (id === 'inward')       loadInward();
   if (id === 'outward')      loadOutward();
   if (id === 'diary')        loadDiary();
+  if (id === 'pcount')       loadPhysicalCountPage();
   if (id === 'dispatch')     { const d = document.getElementById('dis-filter-date'); if(d && !d.value) d.value = today(); loadDispatch(); }
   if (id === 'items')        loadItems();
   if (id === 'bom')          loadBom();
@@ -2607,6 +2609,8 @@ async function loadPOItems(poId) {
     }
 
     const pendingCount   = items.filter(i => i.status === 'Pending').length;
+    const partialCount   = items.filter(i => i.status === 'Partial').length;
+    const shortCount     = items.filter(i => i.status === 'Short Closed').length;
     const receivedCount  = items.filter(i => i.status === 'Received').length;
     const cancelledCount = items.filter(i => i.status === 'Cancelled').length;
 
@@ -2614,7 +2618,9 @@ async function loadPOItems(poId) {
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <div style="display:flex;gap:12px;font-size:12px;">
           <span style="color:var(--orange);">⏳ Pending: <b>${pendingCount}</b></span>
+          ${partialCount > 0 ? `<span style="color:var(--accent);">◐ Partial: <b>${partialCount}</b></span>` : ''}
           <span style="color:var(--green);">✓ Received: <b>${receivedCount}</b></span>
+          ${shortCount > 0 ? `<span style="color:var(--red);">⛔ Short Closed: <b>${shortCount}</b></span>` : ''}
           ${cancelledCount > 0 ? `<span style="color:var(--muted);">✕ Cancelled: <b>${cancelledCount}</b></span>` : ''}
         </div>
       </div>
@@ -2624,6 +2630,7 @@ async function loadPOItems(poId) {
             <th style="text-align:left;padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);">Item</th>
             <th style="padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);text-align:center;">Ordered</th>
             <th style="padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);text-align:center;">Received</th>
+                        <th style="padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);text-align:center;">Baaki</th>
             <th style="padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);text-align:center;">Status</th>
             <th style="padding:8px 12px;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;border-bottom:1px solid var(--border);">Invoice / Date</th>
             <th style="padding:8px 12px;border-bottom:1px solid var(--border);"></th>
@@ -2631,25 +2638,44 @@ async function loadPOItems(poId) {
         </thead>
         <tbody>
           ${items.map(item => {
-            const stBadgeStr = item.status === 'Received'  ? '<span class="badge b-ok">✓ Received</span>'
-                          : item.status === 'Cancelled' ? '<span class="badge b-ro">✕ Cancelled</span>'
+            const isOpen = item.status === 'Pending' || item.status === 'Partial';
+            const bal = item.balance != null ? item.balance : Math.max(0, item.orderedQty - item.receivedQty);
+            const nm  = item.itemName.replace(/'/g,"\\'");
+            const sup = ((po && po.supplier) || '').replace(/'/g,"\\'");
+            const stBadgeStr = item.status === 'Received'     ? '<span class="badge b-ok">✓ Received</span>'
+                          : item.status === 'Partial'      ? '<span class="badge b-in">◐ Partial</span>'
+                          : item.status === 'Short Closed' ? '<span class="badge b-ro">⛔ Short Closed</span>'
+                          : item.status === 'Cancelled'    ? '<span class="badge b-ro">✕ Cancelled</span>'
                           : '<span class="badge b-dep">⏳ Pending</span>';
+            const hist = (item.receipts || []).map(rc =>
+              `<div>📥 ${fmtD(rc.date)} · <b style="font-family:var(--mono);">${rc.qty}</b>${rc.invoice ? ' · ' + rc.invoice : ''}${rc.by ? ' · ' + rc.by : ''}</div>`).join('');
+            let action = '—';
+            if (isOpen && pendSet.has(item.itemName.toLowerCase())) {
+              action = '<span class="badge b-dep">⏳ Approval Pending</span>';
+            } else if (isOpen) {
+              action = `<button class="btn bgn bsm" style="font-size:11px;padding:4px 10px;" onclick="openReceivePOItemModal('${poId}','${nm}',${item.orderedQty},'${sup}',${bal},${item.receivedQty})">📥 Receive</button>`;
+              if (item.status === 'Pending')
+                action += `<button class="btn brd bsm" style="font-size:11px;padding:4px 8px;margin-left:4px;" title="Item cancel" onclick="cancelPOItemConfirm('${poId}','${nm}')">✕</button>`;
+              if (item.status === 'Partial' && _currentRole === 'admin')
+                action += `<button class="btn brd bsm" style="font-size:11px;padding:4px 8px;margin-left:4px;" title="Baaki maal band karo" onclick="shortClosePOItemConfirm('${poId}','${nm}',${bal})">⛔ Short Close</button>`;
+            }
+            const balCell = isOpen ? `<span style="color:var(--orange);">${bal}</span>`
+                          : item.status === 'Short Closed' ? `<span style="color:var(--red);font-size:11px;">${item.shortQty || (item.orderedQty - item.receivedQty)} short</span>`
+                          : '—';
             return `<tr style="border-bottom:1px solid var(--border);">
               <td style="padding:10px 12px;font-weight:600;color:var(--navy);">${item.itemName}
                 <div style="font-size:11px;font-weight:400;color:var(--muted);">${item.unit}</div>
+                ${hist ? `<div style="font-size:11px;font-weight:400;color:var(--muted);margin-top:4px;line-height:1.6;">${hist}</div>` : ''}
               </td>
               <td style="padding:10px 12px;text-align:center;font-family:var(--mono);font-weight:700;">${item.orderedQty}</td>
               <td style="padding:10px 12px;text-align:center;font-family:var(--mono);font-weight:700;color:var(--green);">${item.receivedQty > 0 ? item.receivedQty : '—'}</td>
+              <td style="padding:10px 12px;text-align:center;font-family:var(--mono);font-weight:700;">${balCell}</td>
               <td style="padding:10px 12px;text-align:center;">${stBadgeStr}</td>
               <td style="padding:10px 12px;font-size:11px;color:var(--muted);">
                 ${item.invoice ? `<div>${item.invoice}</div>` : ''}
                 ${item.receivedDate ? `<div>${fmtD(item.receivedDate)}</div>` : '—'}
               </td>
-              <td style="padding:10px 12px;white-space:nowrap;">
-                ${item.status === 'Pending' && pendSet.has(item.itemName.toLowerCase()) ? '<span class="badge b-dep">⏳ Approval Pending</span>' : item.status === 'Pending' ? `                  <button class="btn bgn bsm" style="font-size:11px;padding:4px 10px;" onclick="openReceivePOItemModal('${poId}','${item.itemName.replace(/'/g,"\\'")}',${item.orderedQty},'${((po && po.supplier) || '').replace(/'/g,"\\'")}')">📥 Receive</button>
-                  <button class="btn brd bsm" style="font-size:11px;padding:4px 8px;margin-left:4px;" onclick="cancelPOItemConfirm('${poId}','${item.itemName.replace(/'/g,"\\'")}')">✕</button>
-                ` : '—'}
-              </td>
+              <td style="padding:10px 12px;white-space:nowrap;">${action}</td>
             </tr>`;
           }).join('')}
         </tbody>
@@ -2668,13 +2694,17 @@ async function loadPOItems(poId) {
 // ── RECEIVE PO ITEM MODAL ──
 let _currentPOReceive = null;
 
-function openReceivePOItemModal(poId, itemName, orderedQty, supplier) {
+function openReceivePOItemModal(poId, itemName, orderedQty, supplier, balance, receivedQty) {
   _reqIds.recv = newReqId();
-  _currentPOReceive = { poId, itemName, orderedQty, supplier };
+  const bal = (balance != null) ? Number(balance) : Number(orderedQty);
+  _currentPOReceive = { poId, itemName, orderedQty, supplier, balance: bal };
   document.getElementById('recv-info').innerHTML = `
     <div style="font-weight:600;font-size:14px;margin-bottom:4px;">${itemName}</div>
-    <div style="color:var(--muted);font-size:12px;">PO: <b style="color:var(--accent);">${poId}</b> &nbsp;|&nbsp; Ordered: <b style="font-family:var(--mono);color:var(--navy);">${orderedQty}</b></div>`;
-  document.getElementById('recv-qty').value      = orderedQty;
+    <div style="color:var(--muted);font-size:12px;">PO: <b style="color:var(--accent);">${poId}</b> &nbsp;|&nbsp; Ordered: <b style="font-family:var(--mono);color:var(--navy);">${orderedQty}</b>
+      &nbsp;|&nbsp; Received: <b style="font-family:var(--mono);color:var(--green);">${Number(receivedQty) || 0}</b>
+      &nbsp;|&nbsp; Baaki: <b style="font-family:var(--mono);color:var(--orange);">${bal}</b></div>`;
+  document.getElementById('recv-qty').value      = bal;
+  document.getElementById('recv-qty').max        = bal;
   document.getElementById('recv-m-date').value   = today();
   document.getElementById('recv-invoice').value  = '';
   document.getElementById('recv-supplier').value = supplier || '';
@@ -2692,6 +2722,7 @@ async function confirmReceive() {
   const supplier = document.getElementById('recv-supplier').value;
   const by       = document.getElementById('recv-by').value || 'Ajay';
   if (!qty || qty <= 0) { toast('Valid qty daalo', 'err'); return; }
+  if (qty > _currentPOReceive.balance) { toast(`Baaki sirf ${_currentPOReceive.balance} hai — isse zyada receive nahi hoga`, 'err'); return; }
   if (needsApprovalUI(_currentPOReceive.cat, 'Raw Material') && !_recvPhotos.length &&
       !confirm('📄 Bill ki photo upload nahi ki — Accountant ko verify karne me dikkat hogi.\n\nFir bhi bina photo ke bhejein?')) return;
   const btn = document.getElementById('recv-btn');
@@ -4222,4 +4253,113 @@ function commitDiaryOutward() {
   const m = {};
   sel.forEach(d => { (m[d.item] = m[d.item] || { item: d.item, qty: 0 }).qty += d.qty; });
   openOutwardModal({ rows: Object.values(m), diaryIds: sel.map(d => d.id) });
+}
+
+// ============================================================
+// PO SHORT CLOSE — sirf Admin, reason zaroori
+// ============================================================
+async function shortClosePOItemConfirm(poId, itemName, bal) {
+  const reason = prompt(`"${itemName}" ka baaki ${bal} band karna hai (Short Close).\n\nReason likho (jaise: supplier ke paas stock nahi):`);
+  if (reason === null) return;
+  if (!reason.trim()) { toast('Reason likhna zaroori hai', 'err'); return; }
+  try {
+    await api('shortClosePOItem', { poId, itemName, reason: reason.trim(), by: sessionStorage.getItem('lpx_name') || 'Admin' });
+    toast(`⛔ ${itemName} — baaki ${bal} short close ho gaya`, 'warn');
+    loadIndents();
+    loadDash();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+// ============================================================
+// PHYSICAL COUNT — Store me gina hua stock (sirf record)
+// System Stock / Farak sirf Admin ko dikhta hai
+// ============================================================
+function pcEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+function pcDaysAgo(n) {
+  const d = new Date(); d.setDate(d.getDate() - n);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+async function loadPhysicalCountPage() {
+  if (!_stocks.length) {
+    try { _stocks = await api('getStockSummary'); _items = _stocks; }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  const opts = buildGroupedItemOptions();
+  const sel = document.getElementById('pc-item');
+  if (sel && !sel.dataset.ready) { sel.innerHTML = '<option value="">— Item chuno —</option>' + opts; sel.dataset.ready = '1'; }
+  const f = document.getElementById('pc-item-f');
+  if (f && !f.dataset.ready) { f.innerHTML = '<option value="">All Items</option>' + opts; f.dataset.ready = '1'; }
+  const by = document.getElementById('pc-by');
+  if (by && !by.value) { try { by.value = localStorage.getItem('lpx_pc_by') || ''; } catch (e) {} }
+  const fr = document.getElementById('pc-from');
+  if (fr && !fr.value) fr.value = pcDaysAgo(7);
+  loadPhysicalCounts();
+}
+
+async function loadPhysicalCounts() {
+  const tb = document.getElementById('pc-tb');
+  const em = document.getElementById('pc-empty');
+  const isAdmin = _currentRole === 'admin';
+  const cols = isAdmin ? 9 : 7;
+  document.getElementById('pc-head').innerHTML =
+    `<tr><th>Date</th><th>Time</th><th>Item</th><th>Count</th><th>Unit</th>${isAdmin ? '<th>System</th><th>Farak</th>' : ''}<th>Kisne Gina</th><th>Remarks</th></tr>`;
+  tb.innerHTML = `<tr class="lrow"><td colspan="${cols}"><span class="loader"></span></td></tr>`;
+  em.style.display = 'none';
+  try {
+    const rows = await api('getPhysicalCounts', {
+      from: document.getElementById('pc-from').value,
+      to: document.getElementById('pc-to').value,
+      itemName: document.getElementById('pc-item-f').value,
+    });
+    if (!rows.length) { tb.innerHTML = ''; em.style.display = 'block'; return; }
+    tb.innerHTML = rows.map(r => {
+      const dc = r.diff === 0 ? 'var(--green)' : 'var(--red)';
+      return `<tr>
+        <td style="color:var(--muted);font-size:12px;">${fmtD(r.date)}</td>
+        <td style="color:var(--muted);font-size:12px;">${pcEsc(r.time)}</td>
+        <td style="font-weight:500;">${pcEsc(r.itemName)}</td>
+        <td style="font-family:var(--mono);font-weight:700;">${r.qty}</td>
+        <td style="color:var(--muted);font-size:12px;">${pcEsc(r.unit) || '—'}</td>
+        ${isAdmin ? `<td style="font-family:var(--mono);color:var(--muted);">${r.systemQty}</td>
+        <td style="font-family:var(--mono);font-weight:700;color:${dc};">${r.diff > 0 ? '+' : ''}${r.diff}</td>` : ''}
+        <td style="font-size:12px;">${pcEsc(r.by) || '—'}</td>
+        <td style="font-size:12px;color:var(--muted);">${pcEsc(r.remarks) || '—'}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    tb.innerHTML = `<tr><td colspan="${cols}" style="color:var(--red);font-size:12px;">Error: ${pcEsc(e.message)}</td></tr>`;
+  }
+}
+
+async function savePhysicalCount() {
+  const itemName = document.getElementById('pc-item').value;
+  const qtyRaw   = document.getElementById('pc-qty').value.trim();
+  const by       = document.getElementById('pc-by').value.trim();
+  const remarks  = document.getElementById('pc-remarks').value.trim();
+  if (!itemName) { toast('Item chuno', 'err'); return; }
+  if (qtyRaw === '' || isNaN(Number(qtyRaw)) || Number(qtyRaw) < 0) { toast('Valid count daalo (0 ya zyada)', 'err'); return; }
+  if (!by) { toast('Kisne gina — naam likho', 'err'); return; }
+  if (!confirm(`${itemName}\nCount: ${qtyRaw}\nKisne gina: ${by}\n\nSave karein?`)) return;
+  const btn = document.getElementById('pc-btn');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  try {
+    await api('addPhysicalCount', { itemName, qty: Number(qtyRaw), by, remarks });
+    toast(`✓ ${itemName} — count save ho gaya`, 'ok');
+    try { localStorage.setItem('lpx_pc_by', by); } catch (e) {}
+    document.getElementById('pc-qty').value = '';
+    document.getElementById('pc-remarks').value = '';
+    document.getElementById('pc-item').value = '';
+    loadPhysicalCounts();
+  } catch (e) { toast(e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '✓ Save'; }
+}
+
+function clearPCFilters() {
+  document.getElementById('pc-from').value = '';
+  document.getElementById('pc-to').value = '';
+  document.getElementById('pc-item-f').value = '';
+  loadPhysicalCounts();
 }
