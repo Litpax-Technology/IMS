@@ -68,6 +68,7 @@
         <div class="ni" onclick="showPage('inward')" data-page="inward"><span class="ic">📥</span><span>Inward</span></div>
         <div class="ni" onclick="showPage('outward')" data-page="outward"><span class="ic">📤</span><span>Outward</span></div>
         <div class="ni" onclick="showPage('diary')" data-page="diary"><span class="ic">📔</span><span>Diary</span></div>
+        <div class="ni" onclick="showPage('pcount')" data-page="pcount"><span class="ic">🔢</span><span>Physical Count</span></div>
         <div class="ni" onclick="showPage('dispatch')" data-page="dispatch"><span class="ic">🚚</span><span>Dispatch</span></div>
         <div class="ni" onclick="showPage('received')" data-page="received"><span class="ic">📥</span><span>Received from Store</span></div>
         <div class="ni" onclick="showPage('wip')" data-page="wip"><span class="ic">🏭</span><span>WIP Tracker</span></div>
@@ -251,6 +252,40 @@
       </div>
     </div>
 
+    <!-- PHYSICAL COUNT -->
+    <div class="page" id="page-pcount">
+      <div class="tb">
+        <div class="pt"><h1>🔢 Physical Count</h1><p>Store me gina hua stock — kisne, kab, kitna</p></div>
+      </div>
+      <div class="card" style="margin-bottom:12px;">
+        <div class="ch"><h2>Nayi Counting</h2></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 0;">
+          <select class="inp" id="pc-item" style="flex:2;min-width:220px;"></select>
+          <input class="inp" id="pc-qty" type="number" min="0" step="any" placeholder="Count" style="width:110px;font-family:var(--mono);font-weight:600;">
+          <input class="inp" id="pc-by" type="text" placeholder="Kisne gina (naam)" style="width:170px;">
+          <input class="inp" id="pc-remarks" type="text" placeholder="Remarks (optional)" style="flex:1;min-width:160px;">
+          <button class="btn brd" id="pc-btn" onclick="savePhysicalCount()">✓ Save</button>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:12px;">
+        <div class="ch"><h2>Filters</h2>
+          <div class="ta">
+            <input type="date" class="inp" id="pc-from" style="width:150px;" onchange="loadPhysicalCounts()">
+            <input type="date" class="inp" id="pc-to" style="width:150px;" onchange="loadPhysicalCounts()">
+            <select class="inp" id="pc-item-f" style="width:200px;" onchange="loadPhysicalCounts()"><option value="">All Items</option></select>
+            <button class="btn bg bsm" onclick="clearPCFilters()">Clear</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="tw"><table>
+          <thead id="pc-head"></thead>
+          <tbody id="pc-tb"><tr class="lrow"><td colspan="9"><span class="loader"></span></td></tr></tbody>
+        </table></div>
+        <div id="pc-empty" class="empty" style="display:none"><div class="ei">🔢</div><div class="et">Koi counting nahi mili</div></div>
+      </div>
+    </div>
+    
     <!-- DISPATCH -->
     <div class="page" id="page-dispatch">
       <div class="tb">
@@ -1077,6 +1112,6 @@
   </div>
 </div>
 
-<script src="app.js?v=54"></script>
+<script src="app.js?v=55"></script>
 </body>
 </html>
