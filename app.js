@@ -3,7 +3,7 @@
 // API URL: change here if redeployed
 // ============================================================
 
-const API = 'https://script.google.com/macros/s/AKfycby5zbdh9GD0vsU3h_QPC6nlztbpwPXETBOnQzlkBDIJsUq5OMqt-WMLsMM4Ac4WnYqf/exec';
+const API = 'https://script.google.com/macros/s/AKfycbw3S89ba8qS_UhmwedXnNDSsXmCyFj042OC9SPHwNgHL8wwrUY7lSAinCvAGY0Ijtwj/exec';
 
 function setEl(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
 function showEl(id, show) { const el = document.getElementById(id); if (el) el.style.display = show ? 'inline' : 'none'; }
