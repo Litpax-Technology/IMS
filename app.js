@@ -2703,8 +2703,18 @@ function openReceivePOItemModal(poId, itemName, orderedQty, supplier, balance, r
     <div style="color:var(--muted);font-size:12px;">PO: <b style="color:var(--accent);">${poId}</b> &nbsp;|&nbsp; Ordered: <b style="font-family:var(--mono);color:var(--navy);">${orderedQty}</b>
       &nbsp;|&nbsp; Received: <b style="font-family:var(--mono);color:var(--green);">${Number(receivedQty) || 0}</b>
       &nbsp;|&nbsp; Baaki: <b style="font-family:var(--mono);color:var(--orange);">${bal}</b></div>`;
-  document.getElementById('recv-qty').value      = bal;
-  document.getElementById('recv-qty').max        = bal;
+  const rq = document.getElementById('recv-qty');
+  rq.value = bal;
+  rq.removeAttribute('max');                       // order se zyada bhi receive ho sakta hai
+  rq.oninput = updRecvExcess;
+  let ex = document.getElementById('recv-excess');
+  if (!ex) {                                       // index.html chhede bina warning box
+    ex = document.createElement('div');
+    ex.id = 'recv-excess';
+    ex.style.cssText = 'display:none;margin-top:8px;padding:7px 10px;border-radius:6px;background:#fff7ed;border:1px solid #fed7aa;color:#b45309;font-size:12px;font-weight:600;';
+    document.getElementById('recv-info').after(ex);
+  }
+  updRecvExcess();
   document.getElementById('recv-m-date').value   = today();
   document.getElementById('recv-invoice').value  = '';
   document.getElementById('recv-supplier').value = supplier || '';
@@ -2712,6 +2722,17 @@ function openReceivePOItemModal(poId, itemName, orderedQty, supplier, balance, r
   resetRecvPhotos();
   updRecvBillHint(itemName);
   document.getElementById('receive-modal').classList.add('open');
+}
+
+function updRecvExcess() {
+  const ex = document.getElementById('recv-excess');
+  if (!ex || !_currentPOReceive) return;
+  const q = Number(document.getElementById('recv-qty').value) || 0;
+  const extra = q - _currentPOReceive.balance;
+  if (extra > 0) {
+    ex.textContent = `⚠ Order se ${extra} zyada aa raha hai — Accountant ko "Excess +${extra}" dikhega`;
+    ex.style.display = 'block';
+  } else ex.style.display = 'none';
 }
 
 async function confirmReceive() {
@@ -2722,7 +2743,7 @@ async function confirmReceive() {
   const supplier = document.getElementById('recv-supplier').value;
   const by       = document.getElementById('recv-by').value || 'Ajay';
   if (!qty || qty <= 0) { toast('Valid qty daalo', 'err'); return; }
-  if (qty > _currentPOReceive.balance) { toast(`Baaki sirf ${_currentPOReceive.balance} hai — isse zyada receive nahi hoga`, 'err'); return; }
+  // zyada qty allowed — sirf warning (updRecvExcess), block nahi
   if (needsApprovalUI(_currentPOReceive.cat, 'Raw Material') && !_recvPhotos.length &&
       !confirm('📄 Bill ki photo upload nahi ki — Accountant ko verify karne me dikkat hogi.\n\nFir bhi bina photo ke bhejein?')) return;
   const btn = document.getElementById('recv-btn');
